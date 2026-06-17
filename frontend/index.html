@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Foundry Chat</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="app__header">
+        <div class="logo" aria-hidden="true">✦</div>
+        <div>
+          <h1>Foundry Assistant</h1>
+          <p class="subtitle">Streaming chat · Microsoft Agent Framework + Azure AI Foundry</p>
+        </div>
+      </header>
+
+      <main id="messages" class="messages" aria-live="polite"></main>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <textarea
+          id="input"
+          class="composer__input"
+          rows="1"
+          placeholder="Ask about your services… (Enter to send, Shift+Enter for newline)"
+        ></textarea>
+        <button id="send" class="composer__send" type="submit">Send</button>
+      </form>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

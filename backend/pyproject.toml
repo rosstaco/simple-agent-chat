@@ -2,7 +2,6 @@
 name = "backend"
 version = "0.1.0"
 description = "Aspire-style streaming chat backend — Microsoft Agent Framework + Azure AI Foundry over SSE"
-readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "agent-framework-foundry==1.8.1",

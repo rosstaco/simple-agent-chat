@@ -3,21 +3,11 @@
   "image": "mcr.microsoft.com/devcontainers/base:noble",
 
   "features": {
-    // Node — optional for running (the frontend is static), handy for JS tooling / a dev server.
-    "ghcr.io/devcontainers/features/node:1": {
-      "version": "lts"
-    },
+    "ghcr.io/devcontainers/features/copilot-cli:1": {},
+    "ghcr.io/jsburckhardt/devcontainer-features/uv:1": {},
     // Azure CLI so `az login` works inside the container for DefaultAzureCredential.
-    "ghcr.io/devcontainers/features/azure-cli:1": {}
-  },
-
-  // uv has no official devcontainer feature; install it from Astral's official script,
-  // then create the backend venv from the locked deps.
-  "postCreateCommand": "curl -LsSf https://astral.sh/uv/install.sh | sh && export PATH=\"$HOME/.local/bin:$PATH\" && uv sync --project backend --locked",
-
-  // Make uv (installed to ~/.local/bin) available in all terminals.
-  "remoteEnv": {
-    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
+    "ghcr.io/devcontainers/features/azure-cli:1": {},
+    "ghcr.io/jsburckhardt/devcontainer-features/just": {},
   },
 
   // Backend serves API + frontend on 8000.

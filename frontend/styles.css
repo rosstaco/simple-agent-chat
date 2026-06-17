@@ -59,15 +59,63 @@ body {
 .dashboard__placeholder p { margin: 0; font-size: 18px; font-weight: 600; color: #4b5468; }
 .dashboard__placeholder span { font-size: 13px; color: #3c4452; }
 
-/* ---- chat panel (docked sidebar) ---- */
+/* ---- chat panel (sliding overlay, docked right) ---- */
 .chat-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
   width: var(--panel-width);
-  flex-shrink: 0;
-  height: 100%;
+  min-width: 320px;
+  max-width: 95vw;
   background: var(--panel);
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.25s ease;
+  box-shadow: -8px 0 30px rgba(0, 0, 0, 0.35);
+  z-index: 50;
+}
+.chat-panel.open { transform: translateX(0); }
+.chat-panel.resizing { transition: none; user-select: none; }
+
+/* ---- floating action button ---- */
+.fab {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #3b6fd4, #6aa8ff);
+  color: #fff;
+  font-size: 24px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  z-index: 40;
+  transition: transform 0.15s ease, opacity 0.2s ease;
+}
+.fab:hover { transform: scale(1.06); }
+.fab.hidden { opacity: 0; pointer-events: none; transform: scale(0.5); }
+
+/* ---- resize handle (left edge of the panel) ---- */
+.panel__resizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.panel__resizer:hover,
+.panel__resizer.active {
+  background: linear-gradient(to right, transparent, rgba(106, 168, 255, 0.5));
 }
 
 .panel__header {
@@ -256,8 +304,9 @@ body {
 }
 .composer__send:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* ---- narrow screens: panel takes the full width ---- */
+/* ---- narrow screens: panel fills the width, no resize ---- */
 @media (max-width: 640px) {
   .dashboard__placeholder { display: none; }
-  .chat-panel { width: 100%; border-left: none; }
+  .chat-panel { width: 100%; min-width: 0; max-width: 100vw; border-left: none; }
+  .panel__resizer { display: none; }
 }

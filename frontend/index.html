@@ -7,40 +7,46 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <!-- Faux dashboard backdrop — the chat docks on the right like Copilot chat. -->
+    <!-- Faux dashboard backdrop — the assistant opens over it from the FAB. -->
     <div class="dashboard">
       <div class="dashboard__placeholder">
         <p>Dashboard</p>
-        <span>The assistant docks here as a sidebar panel.</span>
+        <span>Click the button to open the assistant.</span>
       </div>
-
-      <section class="chat-panel" aria-label="Assistant">
-        <header class="panel__header">
-          <div class="panel__title"><span class="logo" aria-hidden="true">✦</span> Assistant</div>
-          <div class="panel__actions">
-            <button id="history-btn" class="icon-btn" type="button" title="Conversation history" aria-haspopup="true" aria-expanded="false">🕘</button>
-            <button id="new-chat" class="icon-btn" type="button" title="New chat">✎</button>
-          </div>
-
-          <div id="history" class="history" hidden>
-            <div class="history__head">Conversations</div>
-            <ul id="conv-list" class="conv-list"></ul>
-          </div>
-        </header>
-
-        <main id="messages" class="messages" aria-live="polite"></main>
-
-        <form id="composer" class="composer" autocomplete="off">
-          <textarea
-            id="input"
-            class="composer__input"
-            rows="1"
-            placeholder="Ask about your services…"
-          ></textarea>
-          <button id="send" class="composer__send" type="submit" title="Send">➤</button>
-        </form>
-      </section>
     </div>
+
+    <!-- Round floating button: opens the chat panel. -->
+    <button id="panel-toggle" class="fab" type="button" title="Open assistant" aria-label="Open assistant">✦</button>
+
+    <section class="chat-panel" id="chat-panel" aria-label="Assistant" aria-hidden="true">
+      <div class="panel__resizer" id="panel-resizer" title="Drag to resize" aria-hidden="true"></div>
+
+      <header class="panel__header">
+        <div class="panel__title"><span class="logo" aria-hidden="true">✦</span> Assistant</div>
+        <div class="panel__actions">
+          <button id="history-btn" class="icon-btn" type="button" title="Conversation history" aria-haspopup="true" aria-expanded="false">🕘</button>
+          <button id="new-chat" class="icon-btn" type="button" title="New chat">✎</button>
+          <button id="panel-close" class="icon-btn" type="button" title="Close">✕</button>
+        </div>
+
+        <div id="history" class="history" hidden>
+          <div class="history__head">Conversations</div>
+          <ul id="conv-list" class="conv-list"></ul>
+        </div>
+      </header>
+
+      <main id="messages" class="messages" aria-live="polite"></main>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <textarea
+          id="input"
+          class="composer__input"
+          rows="1"
+          placeholder="Ask about your services…"
+        ></textarea>
+        <button id="send" class="composer__send" type="submit" title="Send">➤</button>
+      </form>
+    </section>
 
     <script src="app.js"></script>
   </body>

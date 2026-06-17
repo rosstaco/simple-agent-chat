@@ -22,6 +22,10 @@ const newChatBtn = document.getElementById("new-chat");
 const historyBtn = document.getElementById("history-btn");
 const historyEl = document.getElementById("history");
 const convListEl = document.getElementById("conv-list");
+const panelEl = document.getElementById("chat-panel");
+const fabEl = document.getElementById("panel-toggle");
+const closeBtn = document.getElementById("panel-close");
+const resizerEl = document.getElementById("panel-resizer");
 
 // ---- localStorage store -----------------------------------------------------
 
@@ -29,6 +33,8 @@ const LS = {
   convs: "chat.convs", // [{ id, title, updatedAt }]
   active: "chat.active", // id
   msgs: (id) => `chat.msgs.${id}`, // Message[]
+  panelOpen: "chat.panelOpen", // "1" | "0"
+  panelWidth: "chat.panelWidth", // px
 };
 
 // Message = { role: "user"|"assistant", text: string, tools?: ToolCard[] }
@@ -83,7 +89,7 @@ function newConversation() {
   localStorage.setItem(LS.msgs(id), "[]");
   setActive(id);
   closeHistory();
-  inputEl.focus();
+  if (panelEl.classList.contains("open")) inputEl.focus();
 }
 
 function deleteConversation(id) {
@@ -111,6 +117,57 @@ function closeHistory() {
 }
 function toggleHistory() {
   historyEl.hidden ? openHistory() : closeHistory();
+}
+
+// ---- panel open/close + resize ----------------------------------------------
+
+function openPanel() {
+  panelEl.classList.add("open");
+  panelEl.setAttribute("aria-hidden", "false");
+  fabEl.classList.add("hidden");
+  localStorage.setItem(LS.panelOpen, "1");
+  inputEl.focus();
+}
+
+function closePanel() {
+  panelEl.classList.remove("open");
+  panelEl.setAttribute("aria-hidden", "true");
+  fabEl.classList.remove("hidden");
+  closeHistory();
+  localStorage.setItem(LS.panelOpen, "0");
+}
+
+const MIN_PANEL_W = 320;
+function maxPanelW() {
+  return Math.min(window.innerWidth - 40, 900);
+}
+function applyPanelWidth(px) {
+  const w = Math.max(MIN_PANEL_W, Math.min(px, maxPanelW()));
+  document.documentElement.style.setProperty("--panel-width", w + "px");
+  return w;
+}
+
+let resizing = false;
+function beginResize(e) {
+  resizing = true;
+  resizerEl.classList.add("active");
+  panelEl.classList.add("resizing");
+  resizerEl.setPointerCapture(e.pointerId);
+  e.preventDefault();
+}
+function moveResize(e) {
+  if (resizing) applyPanelWidth(window.innerWidth - e.clientX);
+}
+function endResize() {
+  if (!resizing) return;
+  resizing = false;
+  resizerEl.classList.remove("active");
+  panelEl.classList.remove("resizing");
+  const w = parseInt(
+    getComputedStyle(document.documentElement).getPropertyValue("--panel-width"),
+    10
+  );
+  if (w) localStorage.setItem(LS.panelWidth, String(w));
 }
 
 // ---- rendering --------------------------------------------------------------
@@ -396,6 +453,27 @@ newChatBtn.addEventListener("click", () => {
   if (!busy) newConversation();
 });
 
+fabEl.addEventListener("click", openPanel);
+closeBtn.addEventListener("click", closePanel);
+
+resizerEl.addEventListener("pointerdown", beginResize);
+resizerEl.addEventListener("pointermove", moveResize);
+resizerEl.addEventListener("pointerup", endResize);
+resizerEl.addEventListener("pointercancel", endResize);
+resizerEl.addEventListener("dblclick", () => {
+  applyPanelWidth(380);
+  localStorage.setItem(LS.panelWidth, "380");
+});
+
+// Keep the panel width within bounds when the window is resized.
+window.addEventListener("resize", () => {
+  const cur = parseInt(
+    getComputedStyle(document.documentElement).getPropertyValue("--panel-width"),
+    10
+  );
+  if (cur) applyPanelWidth(cur);
+});
+
 historyBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   toggleHistory();
@@ -406,6 +484,13 @@ document.addEventListener("click", (e) => {
   if (!historyEl.hidden && !historyEl.contains(e.target) && e.target !== historyBtn) {
     closeHistory();
   }
+});
+
+// Escape closes the history popover first, then the panel.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!historyEl.hidden) closeHistory();
+  else if (panelEl.classList.contains("open")) closePanel();
 });
 
 inputEl.addEventListener("keydown", (e) => {
@@ -424,15 +509,21 @@ inputEl.addEventListener("input", autoSize);
 // ---- init -------------------------------------------------------------------
 
 function init() {
+  // Restore saved panel width before showing anything.
+  const savedWidth = parseInt(localStorage.getItem(LS.panelWidth), 10);
+  if (savedWidth) applyPanelWidth(savedWidth);
+
   convs = readJSON(LS.convs, []);
   activeId = localStorage.getItem(LS.active);
   if (!convs.length) {
     newConversation();
-    return;
+  } else {
+    if (!activeId || !convs.find((c) => c.id === activeId)) activeId = convs[0].id;
+    setActive(activeId);
   }
-  if (!activeId || !convs.find((c) => c.id === activeId)) activeId = convs[0].id;
-  setActive(activeId);
-  inputEl.focus();
+
+  // Start closed (FAB only); reopen if it was open last time.
+  if (localStorage.getItem(LS.panelOpen) === "1") openPanel();
 }
 
 init();

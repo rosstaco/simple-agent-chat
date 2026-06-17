@@ -54,8 +54,8 @@ def get_agent() -> Agent:
         endpoint = os.environ.get("FOUNDRY_PROJECT_ENDPOINT")
         if not endpoint:
             raise RuntimeError(
-                "FOUNDRY_PROJECT_ENDPOINT is not set. Copy .env.example to .env, fill it "
-                "in, and run `az login` before starting a chat."
+                "FOUNDRY_PROJECT_ENDPOINT is not set. Run `just setup` (or the Foundry "
+                "discovery helper) to create backend/.env, and run `az login`."
             )
         # AzureCliCredential is best for local dev (`az login`). In production prefer a
         # specific credential (e.g. ManagedIdentityCredential) to avoid probing latency.

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "foundry-discovery"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "rich>=13.7",
+  "azure-identity>=1.19",
+  "azure-mgmt-resourcegraph>=8.0",
+  "azure-mgmt-cognitiveservices>=13.5",
+]
+
+[project.scripts]
+foundry_discovery = "foundry_discovery:main"
+
+[tool.setuptools]
+py-modules = ["foundry_discovery"]

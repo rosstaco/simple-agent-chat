@@ -46,6 +46,11 @@ run:
         echo "No {{env_file}} found — running setup first."
         just setup
     fi
+    echo "Let's connect to Azure AI Foundry."
+    if ! az account show >/dev/null 2>&1; then
+        echo "Signing in to Azure (az login)…"
+        az login >/dev/null
+    fi    
     cd {{backend}}
     echo {{backend}}
     uv sync

@@ -45,7 +45,8 @@ function makeToolCard(assistantWrap, callId, toolName) {
     <span class="tool__icon">🔧</span>
     <span class="tool__name">${escapeHtml(toolName)}</span>
     <span class="tool__spinner"></span>
-    <span class="tool__status" data-status="running">running…</span>`;
+    <span class="tool__status" data-status="running">running…</span>
+    <span class="tool__caret" aria-hidden="true">▾</span>`;
   head.addEventListener("click", () => card.classList.toggle("collapsed"));
 
   const body = document.createElement("div");
@@ -168,6 +169,9 @@ function handleFrame({ event, data }, assistant, tools) {
         const wrap = t.card.querySelector(".tool__result-wrap");
         wrap.hidden = false;
         wrap.querySelector(".tool__result").textContent = formatResult(data.result);
+        // Auto-collapse once the tool call is finished (click the header to expand).
+        t.card.classList.add("collapsed");
+        scrollToBottom();
       }
       break;
     }

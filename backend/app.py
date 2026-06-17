@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
 
-from agent_framework import Agent, Content
+from agent_framework import Agent, AgentSession, Content, FileHistoryProvider
 from agent_framework.foundry import FoundryChatClient
 from azure.identity import AzureCliCredential, DefaultAzureCredential
 from dotenv import load_dotenv
@@ -31,6 +31,11 @@ from tools import TOOLS
 load_dotenv()
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+
+# Durable per-conversation agent memory. One JSON Lines file per conversation id,
+# loaded before each run and saved after, keyed by AgentSession.session_id.
+SESSIONS_DIR = os.environ.get("SESSIONS_DIR", str(Path(__file__).resolve().parent / ".sessions"))
+HISTORY = FileHistoryProvider(SESSIONS_DIR)
 
 INSTRUCTIONS = (
     "You are an Aspire-style dashboard assistant that helps a developer diagnose "
@@ -68,6 +73,7 @@ def get_agent() -> Agent:
             name="AspireStyleAssistant",
             instructions=INSTRUCTIONS,
             tools=TOOLS,
+            context_providers=[HISTORY],
         )
     return _agent
 
@@ -168,12 +174,14 @@ def content_to_frames(
         return
 
 
-async def stream_chat(user_message: str) -> AsyncIterator[str]:
+async def stream_chat(user_message: str, conversation_id: str) -> AsyncIterator[str]:
     pending: dict[str, dict[str, str]] = {}
     yield _sse("response_start", {})
     try:
         agent = get_agent()
-        async for update in agent.run(user_message, stream=True):
+        # AgentSession ties this turn to durable history for the conversation.
+        session = AgentSession(session_id=conversation_id)
+        async for update in agent.run(user_message, stream=True, session=session):
             for content in update.contents or []:
                 for event, data in content_to_frames(content, pending):
                     yield _sse(event, data)
@@ -195,6 +203,7 @@ async def stream_chat(user_message: str) -> AsyncIterator[str]:
 
 class ChatRequest(BaseModel):
     message: str
+    conversationId: str = "default"
 
 
 app = FastAPI(title="Aspire-style Foundry Chat")
@@ -218,10 +227,26 @@ def health() -> dict[str, Any]:
 @app.post("/chat/stream")
 async def chat_stream(req: ChatRequest) -> StreamingResponse:
     return StreamingResponse(
-        stream_chat(req.message),
+        stream_chat(req.message, req.conversationId),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.delete("/chat/{conversation_id}")
+def delete_chat(conversation_id: str) -> dict[str, Any]:
+    """Best-effort removal of a conversation's server-side history file."""
+    removed = False
+    try:
+        path_fn = getattr(HISTORY, "_session_file_path", None)
+        if path_fn is not None:
+            path = path_fn(conversation_id)
+            if path.exists():
+                path.unlink()
+                removed = True
+    except Exception:  # noqa: BLE001 - deletion is best-effort
+        pass
+    return {"deleted": removed}
 
 
 # Serve the static frontend at "/" (declared last so the API routes win).

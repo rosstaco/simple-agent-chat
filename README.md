@@ -1,8 +1,9 @@
 # copilot-sdk-js-chat
 
-An Aspire-dashboard-style **streaming chat**: a vanilla-JS frontend that renders
+A GitHub-Copilot-style **chat sidebar panel**: a vanilla-JS frontend that renders
 live tokens and **tool-call cards**, backed by a **Python** server using the
-**Microsoft Agent Framework (MAF)** with an **Azure AI Foundry** model.
+**Microsoft Agent Framework (MAF)** with an **Azure AI Foundry** model. Designed
+to dock into a dashboard.
 
 ```
 Browser (vanilla JS)  ──fetch + SSE──►  Python FastAPI server  ──►  MAF Agent  ──►  Azure AI Foundry
@@ -12,6 +13,10 @@ Browser (vanilla JS)  ──fetch + SSE──►  Python FastAPI server  ──�
 
 - **Auth:** `az login` (AzureCliCredential) locally, DefaultAzureCredential / managed identity in prod. **No API keys.**
 - **Tool calls** (local Python functions and Foundry hosted tools) stream through to the UI as cards showing name, arguments, and result.
+- **Persistent, multi-conversation chat:** the browser (localStorage) keeps each
+  conversation's transcript and resumes on reload; the server keeps the agent's
+  memory per conversation (`FileHistoryProvider`), keyed by the same id. Switch or
+  delete conversations from the panel's History popover.
 
 ## Layout
 

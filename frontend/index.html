@@ -7,26 +7,39 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="app">
-      <header class="app__header">
-        <div class="logo" aria-hidden="true">✦</div>
-        <div>
-          <h1>Foundry Assistant</h1>
-          <p class="subtitle">Streaming chat · Microsoft Agent Framework + Azure AI Foundry</p>
-        </div>
-      </header>
+    <!-- Faux dashboard backdrop — the chat docks on the right like Copilot chat. -->
+    <div class="dashboard">
+      <div class="dashboard__placeholder">
+        <p>Dashboard</p>
+        <span>The assistant docks here as a sidebar panel.</span>
+      </div>
 
-      <main id="messages" class="messages" aria-live="polite"></main>
+      <section class="chat-panel" aria-label="Assistant">
+        <header class="panel__header">
+          <div class="panel__title"><span class="logo" aria-hidden="true">✦</span> Assistant</div>
+          <div class="panel__actions">
+            <button id="history-btn" class="icon-btn" type="button" title="Conversation history" aria-haspopup="true" aria-expanded="false">🕘</button>
+            <button id="new-chat" class="icon-btn" type="button" title="New chat">✎</button>
+          </div>
 
-      <form id="composer" class="composer" autocomplete="off">
-        <textarea
-          id="input"
-          class="composer__input"
-          rows="1"
-          placeholder="Ask about your services… (Enter to send, Shift+Enter for newline)"
-        ></textarea>
-        <button id="send" class="composer__send" type="submit">Send</button>
-      </form>
+          <div id="history" class="history" hidden>
+            <div class="history__head">Conversations</div>
+            <ul id="conv-list" class="conv-list"></ul>
+          </div>
+        </header>
+
+        <main id="messages" class="messages" aria-live="polite"></main>
+
+        <form id="composer" class="composer" autocomplete="off">
+          <textarea
+            id="input"
+            class="composer__input"
+            rows="1"
+            placeholder="Ask about your services…"
+          ></textarea>
+          <button id="send" class="composer__send" type="submit" title="Send">➤</button>
+        </form>
+      </section>
     </div>
 
     <script src="app.js"></script>

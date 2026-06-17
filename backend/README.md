@@ -34,6 +34,21 @@ uv run uvicorn app:app --host 0.0.0.0 --port 8000 --workers 2
 | `FOUNDRY_PROJECT_ENDPOINT` | yes | `https://<project>.services.ai.azure.com` (Foundry portal -> Overview -> Endpoint) |
 | `FOUNDRY_MODEL` | no | Model deployment name (default `gpt-4o`) |
 | `USE_DEFAULT_CREDENTIAL` | no | Set to `1` to use `DefaultAzureCredential` (managed identity) instead of `AzureCliCredential` |
+| `SESSIONS_DIR` | no | Directory for per-conversation history files (default `backend/.sessions`) |
+
+## Persistence
+
+Conversation memory is durable per conversation id:
+
+- `POST /chat/stream` takes `{"message": "...", "conversationId": "..."}`. The id is
+  used as the `AgentSession` id, and `FileHistoryProvider` stores one JSON Lines
+  file per conversation under `SESSIONS_DIR`, so the agent remembers prior turns
+  across requests and restarts.
+- `DELETE /chat/{conversationId}` removes that conversation's server-side history
+  file (best-effort).
+
+The browser keeps the visible transcript in `localStorage` (and resumes it on
+reload); the server only keeps the agent's memory. Both are keyed by the same id.
 
 ## SSE contract (server -> browser)
 
@@ -66,7 +81,8 @@ content types.
 ## Tests
 
 ```bash
-uv run python test_sse.py     # offline; verifies the SSE mapping, no Azure needed
+uv run python test_sse.py          # SSE mapping (offline, no Azure needed)
+uv run python test_persistence.py  # durable conversation history (offline)
 ```
 
 ## Notes / gotchas

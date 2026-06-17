@@ -1,6 +1,11 @@
-// Minimal streaming chat client.
-// POSTs to the Python backend and parses Server-Sent Events from the response
-// body (fetch + ReadableStream — EventSource can't POST a JSON body).
+// Streaming chat client with browser-persisted, multi-conversation history.
+// Built as a dockable dashboard sidebar panel (à la GitHub Copilot chat).
+//
+// Persistence model:
+//   - The browser (localStorage) owns the *visible transcript* for every
+//     conversation (user/assistant text + tool-call cards), keyed by id.
+//   - The server owns the *agent's memory* (FileHistoryProvider), keyed by the
+//     same conversation id, so the model remembers prior turns.
 //
 // SSE frame schema (must match the backend):
 //   response_start | text_delta | text_done
@@ -13,106 +18,275 @@ const messagesEl = document.getElementById("messages");
 const formEl = document.getElementById("composer");
 const inputEl = document.getElementById("input");
 const sendEl = document.getElementById("send");
+const newChatBtn = document.getElementById("new-chat");
+const historyBtn = document.getElementById("history-btn");
+const historyEl = document.getElementById("history");
+const convListEl = document.getElementById("conv-list");
+
+// ---- localStorage store -----------------------------------------------------
+
+const LS = {
+  convs: "chat.convs", // [{ id, title, updatedAt }]
+  active: "chat.active", // id
+  msgs: (id) => `chat.msgs.${id}`, // Message[]
+};
+
+// Message = { role: "user"|"assistant", text: string, tools?: ToolCard[] }
+// ToolCard = { callId, toolName, args, result, status: "running"|"done" }
+
+function readJSON(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+let convs = [];
+let activeId = null;
+let messages = []; // in-memory mirror of the active conversation
+let busy = false;
+
+function uid() {
+  return crypto.randomUUID
+    ? crypto.randomUUID()
+    : "c-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+}
+
+function saveConvs() {
+  localStorage.setItem(LS.convs, JSON.stringify(convs));
+}
+
+function persistActive() {
+  localStorage.setItem(LS.msgs(activeId), JSON.stringify(messages));
+  const conv = convs.find((c) => c.id === activeId);
+  if (conv) conv.updatedAt = Date.now();
+  convs.sort((a, b) => b.updatedAt - a.updatedAt);
+  saveConvs();
+  renderConvList();
+}
+
+// ---- conversation lifecycle -------------------------------------------------
+
+function setActive(id) {
+  activeId = id;
+  localStorage.setItem(LS.active, id);
+  messages = readJSON(LS.msgs(id), []);
+  renderConvList();
+  renderMessages();
+}
+
+function newConversation() {
+  const id = uid();
+  convs.unshift({ id, title: "New chat", updatedAt: Date.now() });
+  saveConvs();
+  localStorage.setItem(LS.msgs(id), "[]");
+  setActive(id);
+  closeHistory();
+  inputEl.focus();
+}
+
+function deleteConversation(id) {
+  convs = convs.filter((c) => c.id !== id);
+  saveConvs();
+  localStorage.removeItem(LS.msgs(id));
+  fetch(`/chat/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  if (activeId === id) {
+    if (convs.length) setActive(convs[0].id);
+    else newConversation();
+  } else {
+    renderConvList();
+  }
+}
+
+// ---- history popover --------------------------------------------------------
+
+function openHistory() {
+  historyEl.hidden = false;
+  historyBtn.setAttribute("aria-expanded", "true");
+}
+function closeHistory() {
+  historyEl.hidden = true;
+  historyBtn.setAttribute("aria-expanded", "false");
+}
+function toggleHistory() {
+  historyEl.hidden ? openHistory() : closeHistory();
+}
+
+// ---- rendering --------------------------------------------------------------
+
+function el(tag, className) {
+  const n = document.createElement(tag);
+  if (className) n.className = className;
+  return n;
+}
 
 function scrollToBottom() {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
-function addMessage(role) {
-  const wrap = document.createElement("div");
-  wrap.className = `msg msg--${role}`;
-  const label = document.createElement("div");
-  label.className = "msg__role";
-  label.textContent = role === "user" ? "You" : "Assistant";
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  wrap.append(label, bubble);
-  messagesEl.append(wrap);
+function renderConvList() {
+  convListEl.innerHTML = "";
+  for (const c of convs) {
+    const li = el("li", "conv" + (c.id === activeId ? " conv--active" : ""));
+    const title = el("span", "conv__title");
+    title.textContent = c.title || "New chat";
+    const del = el("button", "conv__delete");
+    del.type = "button";
+    del.textContent = "🗑";
+    del.title = "Delete conversation";
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (busy) return;
+      deleteConversation(c.id);
+    });
+    li.append(title, del);
+    li.addEventListener("click", () => {
+      if (busy) return;
+      if (c.id !== activeId) setActive(c.id);
+      closeHistory();
+    });
+    convListEl.append(li);
+  }
+}
+
+function renderMessages() {
+  messagesEl.innerHTML = "";
+  for (const m of messages) messagesEl.append(renderMessageNode(m).wrap);
   scrollToBottom();
+}
+
+function renderMessageNode(m) {
+  const wrap = el("div", `msg msg--${m.role}`);
+  const label = el("div", "msg__role");
+  label.textContent = m.role === "user" ? "You" : "Assistant";
+  wrap.append(label);
+
+  if (m.role === "assistant" && Array.isArray(m.tools)) {
+    for (const t of m.tools) wrap.append(buildToolCard(t).card);
+  }
+
+  const bubble = el("div", "bubble");
+  bubble.textContent = m.text || "";
+  wrap.append(bubble);
   return { wrap, bubble };
 }
 
-// Tool-call card, keyed by callId, inserted before the assistant bubble.
-function makeToolCard(assistantWrap, callId, toolName) {
-  const card = document.createElement("div");
-  card.className = "tool";
-  card.dataset.status = "running";
-  card.dataset.callId = callId;
+function buildToolCard(t) {
+  const card = el("div", "tool");
+  card.dataset.callId = t.callId;
 
-  const head = document.createElement("div");
-  head.className = "tool__head";
+  const head = el("div", "tool__head");
   head.innerHTML = `
     <span class="tool__icon">🔧</span>
-    <span class="tool__name">${escapeHtml(toolName)}</span>
+    <span class="tool__name"></span>
     <span class="tool__spinner"></span>
-    <span class="tool__status" data-status="running">running…</span>
+    <span class="tool__status"></span>
     <span class="tool__caret" aria-hidden="true">▾</span>`;
+  head.querySelector(".tool__name").textContent = t.toolName || "";
   head.addEventListener("click", () => card.classList.toggle("collapsed"));
 
-  const body = document.createElement("div");
-  body.className = "tool__body";
+  const body = el("div", "tool__body");
   body.innerHTML = `
-    <div>
-      <div class="tool__label">Arguments</div>
-      <pre class="tool__args"></pre>
-    </div>
+    <div><div class="tool__label">Arguments</div><pre class="tool__args"></pre></div>
     <div class="tool__result-wrap" hidden>
-      <div class="tool__label">Result</div>
-      <pre class="tool__result"></pre>
+      <div class="tool__label">Result</div><pre class="tool__result"></pre>
     </div>`;
 
   card.append(head, body);
-  // Insert the card just before the assistant bubble so tools appear inline.
-  assistantWrap.insertBefore(card, assistantWrap.querySelector(".bubble"));
+  const refs = {
+    card,
+    statusEl: head.querySelector(".tool__status"),
+    argsPre: body.querySelector(".tool__args"),
+    resultWrap: body.querySelector(".tool__result-wrap"),
+    resultPre: body.querySelector(".tool__result"),
+  };
+  applyToolState(refs, t);
+  return refs;
+}
+
+function applyToolState(refs, t) {
+  refs.card.dataset.status = t.status || "running";
+  refs.argsPre.textContent = t.args || "";
+  if (t.status === "done") {
+    refs.statusEl.textContent = "done";
+    refs.statusEl.dataset.status = "done";
+    refs.card.classList.add("collapsed");
+  } else {
+    refs.statusEl.textContent = "running…";
+    refs.statusEl.dataset.status = "running";
+  }
+  if (t.result != null && t.result !== "") {
+    refs.resultWrap.hidden = false;
+    refs.resultPre.textContent = formatResult(t.result);
+  }
+}
+
+function formatResult(result) {
+  if (typeof result === "string") return result;
+  try {
+    return JSON.stringify(result, null, 2);
+  } catch {
+    return String(result);
+  }
+}
+
+// ---- sending + streaming ----------------------------------------------------
+
+async function send(text) {
+  const userMsg = { role: "user", text };
+  messages.push(userMsg);
+  messagesEl.append(renderMessageNode(userMsg).wrap);
+
+  const conv = convs.find((c) => c.id === activeId);
+  if (conv && (!conv.title || conv.title === "New chat")) {
+    conv.title = text.length > 40 ? text.slice(0, 40) + "…" : text;
+  }
+  persistActive();
   scrollToBottom();
-  return card;
-}
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
-  );
-}
-
-async function send(message) {
-  addMessage("user").bubble.textContent = message;
-  const assistant = addMessage("assistant");
-  const tools = new Map(); // callId -> { card, args }
+  const asstMsg = { role: "assistant", text: "", tools: [] };
+  messages.push(asstMsg);
+  const asst = renderMessageNode(asstMsg);
+  messagesEl.append(asst.wrap);
+  const toolRefs = new Map(); // callId -> { refs, model }
+  scrollToBottom();
 
   let res;
   try {
     res = await fetch(API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message: text, conversationId: activeId }),
     });
   } catch (e) {
-    assistant.bubble.innerHTML = `<span class="error">Network error: ${escapeHtml(e.message)}</span>`;
+    asstMsg.text = `[Network error: ${e.message}]`;
+    asst.bubble.textContent = asstMsg.text;
+    persistActive();
     return;
   }
-
   if (!res.ok || !res.body) {
-    assistant.bubble.innerHTML = `<span class="error">HTTP ${res.status}</span>`;
+    asstMsg.text = `[HTTP ${res.status}]`;
+    asst.bubble.textContent = asstMsg.text;
+    persistActive();
     return;
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-
-    // SSE frames are separated by a blank line.
     let idx;
     while ((idx = buffer.indexOf("\n\n")) !== -1) {
       const raw = buffer.slice(0, idx);
       buffer = buffer.slice(idx + 2);
-      handleFrame(parseFrame(raw), assistant, tools);
+      handleFrame(parseFrame(raw), asstMsg, asst, toolRefs);
     }
   }
+  persistActive();
 }
 
 function parseFrame(raw) {
@@ -131,96 +305,134 @@ function parseFrame(raw) {
   return { event, data };
 }
 
-function handleFrame({ event, data }, assistant, tools) {
+function handleFrame({ event, data }, asstMsg, asst, toolRefs) {
   switch (event) {
     case "text_delta":
-      assistant.bubble.textContent += data.delta || "";
+      asstMsg.text += data.delta || "";
+      asst.bubble.textContent = asstMsg.text;
       scrollToBottom();
       break;
 
     case "tool_call_start": {
-      const card = makeToolCard(assistant.wrap, data.callId, data.toolName);
-      tools.set(data.callId, { card, args: "" });
+      const model = {
+        callId: data.callId,
+        toolName: data.toolName,
+        args: "",
+        result: null,
+        status: "running",
+      };
+      asstMsg.tools.push(model);
+      const refs = buildToolCard(model);
+      asst.wrap.insertBefore(refs.card, asst.bubble);
+      toolRefs.set(data.callId, { refs, model });
+      scrollToBottom();
       break;
     }
 
     case "tool_call_args_delta": {
-      const t = tools.get(data.callId);
-      if (t) {
-        t.args += data.delta || "";
-        t.card.querySelector(".tool__args").textContent = t.args;
+      const e = toolRefs.get(data.callId);
+      if (e) {
+        e.model.args += data.delta || "";
+        e.refs.argsPre.textContent = e.model.args;
       }
       break;
     }
 
     case "tool_call_args_done": {
-      const t = tools.get(data.callId);
-      if (t) t.card.querySelector(".tool__args").textContent = data.arguments || t.args;
+      const e = toolRefs.get(data.callId);
+      if (e) {
+        e.model.args = data.arguments || e.model.args;
+        e.refs.argsPre.textContent = e.model.args;
+      }
       break;
     }
 
     case "tool_call_result": {
-      const t = tools.get(data.callId);
-      if (t) {
-        t.card.dataset.status = "done";
-        const status = t.card.querySelector(".tool__status");
-        status.textContent = "done";
-        status.dataset.status = "done";
-        const wrap = t.card.querySelector(".tool__result-wrap");
-        wrap.hidden = false;
-        wrap.querySelector(".tool__result").textContent = formatResult(data.result);
-        // Auto-collapse once the tool call is finished (click the header to expand).
-        t.card.classList.add("collapsed");
+      const e = toolRefs.get(data.callId);
+      if (e) {
+        e.model.result = data.result;
+        e.model.status = "done";
+        applyToolState(e.refs, e.model);
+        persistActive();
         scrollToBottom();
       }
       break;
     }
 
     case "error":
-      assistant.bubble.innerHTML += `<span class="error">${escapeHtml(data.message || "Error")}</span>`;
+      asstMsg.text += (asstMsg.text ? "\n" : "") + `[Error: ${data.message || "unknown"}]`;
+      asst.bubble.textContent = asstMsg.text;
+      persistActive();
       break;
 
     case "done":
-      setBusy(false);
+      persistActive();
       break;
   }
 }
 
-function formatResult(result) {
-  if (typeof result === "string") return result;
-  try {
-    return JSON.stringify(result, null, 2);
-  } catch {
-    return String(result);
-  }
-}
+// ---- input wiring -----------------------------------------------------------
 
-function setBusy(busy) {
-  sendEl.disabled = busy;
-  inputEl.disabled = busy;
-  if (!busy) inputEl.focus();
+function setBusy(b) {
+  busy = b;
+  sendEl.disabled = b;
+  inputEl.disabled = b;
+  newChatBtn.disabled = b;
+  if (!b) inputEl.focus();
 }
 
 formEl.addEventListener("submit", (e) => {
   e.preventDefault();
-  const message = inputEl.value.trim();
-  if (!message) return;
+  if (busy) return;
+  const text = inputEl.value.trim();
+  if (!text) return;
   inputEl.value = "";
   autoSize();
   setBusy(true);
-  send(message).finally(() => setBusy(false));
+  send(text).finally(() => setBusy(false));
 });
 
-// Enter to send, Shift+Enter for newline; textarea auto-grows.
+newChatBtn.addEventListener("click", () => {
+  if (!busy) newConversation();
+});
+
+historyBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  toggleHistory();
+});
+
+// Close the history popover when clicking outside it.
+document.addEventListener("click", (e) => {
+  if (!historyEl.hidden && !historyEl.contains(e.target) && e.target !== historyBtn) {
+    closeHistory();
+  }
+});
+
 inputEl.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     formEl.requestSubmit();
   }
 });
+
 function autoSize() {
   inputEl.style.height = "auto";
-  inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + "px";
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + "px";
 }
 inputEl.addEventListener("input", autoSize);
-inputEl.focus();
+
+// ---- init -------------------------------------------------------------------
+
+function init() {
+  convs = readJSON(LS.convs, []);
+  activeId = localStorage.getItem(LS.active);
+  if (!convs.length) {
+    newConversation();
+    return;
+  }
+  if (!activeId || !convs.find((c) => c.id === activeId)) activeId = convs[0].id;
+  setActive(activeId);
+  inputEl.focus();
+}
+
+init();
